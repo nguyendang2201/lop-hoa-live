@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lớp học trực tuyến</title>
+<link rel="stylesheet" href="vendor/katex/katex.min.css">
+<link rel="stylesheet" href="css/style.css">
+<script defer src="vendor/katex/katex.min.js"></script>
+<script defer src="vendor/katex/mhchem.min.js"></script>
+<script defer src="vendor/katex/auto-render.min.js"></script>
+</head>
+<body>
+<div class="s-wrap">
+  <div class="s-top">
+    <div id="brand"></div>
+    <div class="s-me hidden" id="me"><span id="meName"></span><br><a href="#" id="changeInfo" class="small">Đổi thông tin</a></div>
+  </div>
+
+  <div id="cfgWarn" class="notice hidden">Trang chưa được cấu hình Firebase (file <b>js/config.js</b>). Xem hướng dẫn cài đặt.</div>
+
+  <!-- Đăng nhập -->
+  <div class="s-center" id="scrLogin">
+    <form class="card s-login" id="loginForm" novalidate>
+      <h1>Vào lớp học</h1>
+      <p class="muted small" style="margin-top:-6px">Điền thông tin để thầy/cô gửi kết quả buổi học cho bạn.</p>
+      <label class="field"><span>Họ và tên</span><input type="text" name="name" autocomplete="name" required maxlength="80"></label>
+      <div class="row" style="gap:12px;align-items:flex-start">
+        <label class="field" style="flex:1;min-width:120px"><span>Lớp</span><input type="text" name="klass" placeholder="VD: 10A1" required maxlength="20"></label>
+        <label class="field" style="flex:2;min-width:180px"><span>Trường</span><input type="text" name="school" required maxlength="80"></label>
+      </div>
+      <label class="field"><span>Số điện thoại</span><input type="tel" name="phone" autocomplete="tel" inputmode="tel" required maxlength="15"></label>
+      <label class="field"><span>Email (để nhận report)</span><input type="email" name="email" autocomplete="email" required maxlength="100"></label>
+      <div class="error" id="loginErr"></div>
+      <button class="btn primary big" style="width:100%" id="loginBtn">Vào lớp</button>
+    </form>
+  </div>
+
+  <!-- Chờ -->
+  <div class="s-center hidden" id="scrWait">
+    <div class="card wait">
+      <div class="pulse"></div>
+      <h2 id="waitTitle">Đang chờ câu hỏi…</h2>
+      <p class="muted" id="waitSub">Thầy/cô sẽ bật câu hỏi trong lúc giảng. Bạn cứ giữ trang này mở nhé.</p>
+    </div>
+  </div>
+
+  <!-- Câu hỏi -->
+  <div class="hidden" id="scrQ">
+    <div class="card">
+      <div class="q-head">
+        <div class="q-num" id="qNum"></div>
+        <div class="timer" id="timer"></div>
+      </div>
+      <div class="bar" id="bar"><div id="barFill"></div></div>
+      <div class="q-text" id="qText"></div>
+      <img class="q-img hidden" id="qImg" alt="">
+      <div class="opts" id="opts"></div>
+      <div class="status hidden" id="status"></div>
+      <div class="explain hidden" id="explain"><b class="h">Giải thích</b><div id="explainText"></div><img class="q-img hidden" id="explainImg" alt=""></div>
+    </div>
+  </div>
+
+  <!-- Kết thúc -->
+  <div class="s-center hidden" id="scrEnd">
+    <div class="card wait">
+      <div style="font-size:46px">🎉</div>
+      <h2>Buổi học đã kết thúc</h2>
+      <p class="muted">Cảm ơn bạn đã tham gia! Kết quả chi tiết của buổi hôm nay sẽ được gửi qua email cho bạn.</p>
+    </div>
+  </div>
+</div>
+<script type="module" src="js/student.js"></script>
+</body>
+</html>

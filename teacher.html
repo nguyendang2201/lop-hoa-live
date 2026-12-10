@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bảng điều khiển giáo viên</title>
+<link rel="stylesheet" href="vendor/katex/katex.min.css">
+<link rel="stylesheet" href="css/style.css">
+<script defer src="vendor/katex/katex.min.js"></script>
+<script defer src="vendor/katex/mhchem.min.js"></script>
+<script defer src="vendor/katex/auto-render.min.js"></script>
+<script defer src="vendor/mammoth.browser.min.js"></script>
+<script defer src="vendor/jszip.min.js"></script>
+<script defer src="vendor/html2pdf.bundle.min.js"></script>
+<script defer src="vendor/xlsx.full.min.js"></script>
+</head>
+<body>
+<div id="cfgWarn" class="notice hidden" style="margin:20px">Trang chưa được cấu hình Firebase (file <b>js/config.js</b>). Xem hướng dẫn cài đặt.</div>
+
+<!-- Đăng nhập -->
+<div id="scrLogin" class="hidden" style="min-height:100vh;display:grid;place-items:center;padding:20px">
+  <form class="card" id="loginForm" style="width:100%;max-width:400px">
+    <h1>Đăng nhập giáo viên</h1>
+    <label class="field"><span>Email</span><input type="email" name="email" autocomplete="username" required></label>
+    <label class="field"><span>Mật khẩu</span><input type="password" name="pw" autocomplete="current-password" required></label>
+    <div class="error" id="loginErr"></div>
+    <button class="btn primary big" style="width:100%">Đăng nhập</button>
+  </form>
+</div>
+
+<div id="app" class="hidden">
+  <div class="t-head">
+    <div id="brand"></div>
+    <div class="tabs">
+      <button class="tab" data-tab="sets">📚 Bộ câu hỏi</button>
+      <button class="tab" data-tab="live">🔴 Dạy trực tiếp</button>
+      <button class="tab" data-tab="report">📊 Report</button>
+    </div>
+    <div class="spacer"></div>
+    <span class="small muted" id="who"></span>
+    <button class="btn sm" id="logout">Đăng xuất</button>
+  </div>
+  <div class="t-main">
+    <section id="tab-sets" class="hidden"></section>
+    <section id="tab-live" class="hidden"></section>
+    <section id="tab-report" class="hidden"></section>
+  </div>
+</div>
+<script type="module" src="js/teacher.js"></script>
+</body>
+</html>
