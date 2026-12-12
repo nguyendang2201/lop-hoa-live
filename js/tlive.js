@@ -3,12 +3,13 @@
 import { h, add, toast, copyText, modal } from "./ui.js";
 import { richNode, toPlain, escapeHtml, LETTERS } from "./richtext.js";
 import { STUDENT_URL } from "./config.js";
-import { TEAMS, attemptKey } from "./teams.js";
+import { TEAMS, attemptKey, REACTIONS, CONFIDENCE } from "./teams.js";
 
 export function initLive(ctx) {
   const be = ctx.be;
   const root = document.getElementById("tab-live");
-  let live = null, run = null, students = {}, answers = {};
+  let live = null, run = null, students = {}, answers = {}, reactions = {};
+  let seenReact = null;
   let runSubs = [];
   let subRun = null;
   let preselect = null;
@@ -30,8 +31,9 @@ export function initLive(ctx) {
   function subscribeRun(id) {
     runSubs.forEach((u) => u());
     runSubs = [];
-    subRun = id; run = null; students = {}; answers = {};
+    subRun = id; run = null; students = {}; answers = {}; reactions = {}; seenReact = null;
     if (!id) return;
+    runSubs.push(be.listen(`reactions/${id}`, onReactions));
     runSubs.push(be.listen(`runs/${id}`, (v) => { run = v; rerender(); }));
     runSubs.push(be.listen(`students/${id}`, (v) => { students = v || {}; autoAssignTeams(); rerender(); }));
     runSubs.push(be.listen(`answers/${id}`, (v) => { answers = v || {}; rerender(); }));
@@ -43,6 +45,47 @@ export function initLive(ctx) {
   const questions = () => (run && run.questions) || [];
   const isOpenQ = (q) => q && q.type === "open";
   const studentLink = () => { try { if (window.DEMO_LINK) return window.DEMO_LINK; if (STUDENT_URL) return STUDENT_URL; return new URL("index.html", location.href).href; } catch { return "https://ten-web-cua-ban.netlify.app"; } };
+
+  // ---------- Thả cảm xúc: bay lên ở góc phải + bộ đếm 2 phút gần nhất ----------
+  const floatLayer = document.createElement("div");
+  floatLayer.className = "float-layer";
+  document.body.appendChild(floatLayer);
+  function onReactions(v) {
+    reactions = v || {};
+    const keys = Object.keys(reactions);
+    if (seenReact === null) { seenReact = new Set(keys); paintReactStrip(); return; } // lần đầu: không phát lại cảm xúc cũ
+    for (const k of keys) {
+      if (seenReact.has(k)) continue;
+      seenReact.add(k);
+      const r = reactions[k];
+      if (!r || !REACTIONS[r.e] || ctx.current !== "live") continue;
+      const sp = document.createElement("span");
+      sp.textContent = REACTIONS[r.e].icon;
+      sp.style.left = `${Math.random() * 110}px`;
+      floatLayer.appendChild(sp);
+      setTimeout(() => sp.remove(), 3300);
+    }
+    paintReactStrip();
+  }
+  function reactCounts() {
+    const since = be.serverNow() - 120000;
+    const c = [0, 0, 0, 0];
+    for (const r of Object.values(reactions)) if (r && r.at >= since && c[r.e] != null) c[r.e]++;
+    return c;
+  }
+  function reactStripEl() {
+    const el = h("div", { class: "react-strip", id: "reactStrip" });
+    fillStrip(el);
+    return el;
+  }
+  function fillStrip(el) {
+    const c = reactCounts();
+    el.innerHTML = "";
+    add(el, h("span", { class: "small muted" }, "Cảm xúc 2 phút qua:"),
+      REACTIONS.map((r, i) => h("span", { class: `rc ${i === 1 && c[1] >= 3 ? "hot" : ""}`, title: r.label }, `${r.icon} ${c[i]}`)));
+  }
+  function paintReactStrip() { const el = document.getElementById("reactStrip"); if (el) fillStrip(el); }
+  setInterval(paintReactStrip, 10000);
 
   // ---------- Đồng hồ + tự đóng khi hết giờ ----------
   setInterval(() => {
@@ -256,16 +299,17 @@ export function initLive(ctx) {
   function statsFor(key) {
     const a = answers[key] || {};
     const counts = [0, 0, 0, 0];
+    const conf = [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]];
     let n = 0;
     const texts = [];
     for (const uid in a) {
       const x = a[uid];
       if (!x) continue;
-      if (x.c != null) { counts[x.c]++; n++; }
+      if (x.c != null) { counts[x.c]++; n++; if (x.f != null && conf[x.c][x.f] != null) conf[x.c][x.f]++; }
       if (x.t != null) { texts.push({ uid, t: x.t, at: x.at }); n++; }
     }
     texts.sort((p, q) => p.at - q.at);
-    return { counts, n, texts };
+    return { counts, n, texts, conf };
   }
   const pctRight = (q, key) => { const s = statsFor(key); return s.n ? Math.round((s.counts[q.correct] / s.n) * 100) : null; };
 
@@ -329,7 +373,7 @@ export function initLive(ctx) {
         h("details", {},
           h("summary", { style: "cursor:pointer" }, h("b", {}, `${nStudents} học sinh đã vào lớp`)),
           h("ol", { class: "small", style: "max-height:220px;overflow:auto;margin:6px 0 0;padding-left:22px" },
-            Object.values(students).sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0)).map((s) => h("li", {}, `${s.name} · ${s.klass} · ${s.school}`)))),
+            Object.values(students).sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0)).map((s) => h("li", {}, `${s.name} · ${s.klass} · ${s.school}${s.target ? ` · 🎯 ${s.target}` : ""}`)))),
       ),
       actionsPanel(),
       teamPanel(),
@@ -357,6 +401,7 @@ export function initLive(ctx) {
 
     if (!live.qid || live.state === "idle" || !qs[live.index]) {
       add(right,
+        reactStripEl(),
         h("div", { class: "wait" },
           h("h2", {}, "Học sinh đang ở màn hình chờ"),
           h("p", { class: "muted" }, `${nStudents} học sinh trong lớp · đã hỏi ${Object.keys(asked).length}/${qs.length} câu`),
@@ -368,6 +413,7 @@ export function initLive(ctx) {
       const q = qs[live.index];
       const st = statsFor(live.qkey || live.qid);
       add(right,
+        reactStripEl(),
         h("div", { class: "q-head" },
           h("div", { class: "q-num" }, `Câu ${live.index + 1} · 💬 câu hỏi mở${live.attempt > 1 ? ` · lần ${live.attempt}` : ""}`),
           h("span", { class: `pill ${live.state === "open" ? "live" : ""}` }, live.state === "open" ? "Đang nhận câu trả lời" : "Đã đóng"),
@@ -410,6 +456,7 @@ export function initLive(ctx) {
         : null;
 
       add(right,
+        reactStripEl(),
         h("div", { class: "q-head" },
           h("div", { class: "q-num" }, `Câu ${live.index + 1} / ${qs.length}${attempts > 1 ? ` · lần ${attempts}` : ""}`),
           h("span", { class: `pill ${live.state === "open" ? "live" : live.state === "revealed" ? "ok" : ""}` }, stateText),
@@ -420,6 +467,13 @@ export function initLive(ctx) {
           h("div", { class: "kpi" }, h("div", { class: "v" }, `${st.n}/${nStudents}`), h("div", { class: "k" }, "đã trả lời")),
           showKey && q.correct != null && st.n ? h("div", { class: "kpi" }, h("div", { class: "v" }, `${Math.round((st.counts[q.correct] / st.n) * 100)}%`), h("div", { class: "k" }, "trả lời đúng")) : null),
         compare,
+        showKey && q.correct != null && st.conf[q.correct].some(Boolean) ? (() => {
+          const cc = st.conf[q.correct]; const tot = st.counts[q.correct] || 1;
+          const guess = Math.round((cc[2] / tot) * 100);
+          return h("div", { class: `compare`, title: "Tính trên các bạn chọn đúng và có bấm độ tự tin" },
+            h("b", {}, "Trong số chọn đúng: "), CONFIDENCE.map((c, f) => h("span", { class: "cmp" }, `${c.icon} ${Math.round((cc[f] / tot) * 100)}% ${c.label.toLowerCase()}`)),
+            guess >= 30 ? h("span", { style: "color:var(--bad);font-weight:600" }, " · nhiều bạn còn đoán, nên giảng lại") : null);
+        })() : null,
         h("div", { class: "dist" }, (q.options || []).map((o, i) => {
           const pct = st.n ? Math.round((st.counts[i] / st.n) * 100) : 0;
           const ok = showKey && q.correct === i;
@@ -427,7 +481,8 @@ export function initLive(ctx) {
             h("div", { class: "L", style: `background:${colors[i]}` }, LETTERS[i]),
             h("div", {},
               h("div", { class: "small", style: "margin-bottom:2px" }, richNode(o, "span"), ok ? h("b", { style: "color:var(--ok)" }, "  ✓ đáp án đúng") : null),
-              h("div", { class: "track" }, h("div", { class: "fill", style: `width:${(st.counts[i] / max) * 100}%;background:${colors[i]}` }))),
+              h("div", { class: "track" }, h("div", { class: "fill", style: `width:${(st.counts[i] / max) * 100}%;background:${colors[i]}` })),
+              st.conf[i].some(Boolean) ? h("div", { class: "conf-line" }, CONFIDENCE.map((c, f) => `${c.icon} ${st.conf[i][f]}`).join("   ")) : null),
             h("div", { class: "small", style: "text-align:right" }, h("b", {}, st.counts[i]), ` (${pct}%)`));
         })),
         h("div", { class: "row", style: "margin-top:16px" },

@@ -3,7 +3,7 @@ import { h, toast, modal, fmtDate, download, safeName, copyText, unaccent } from
 import { richNode, toPlain, LETTERS } from "./richtext.js";
 import { BRAND, BRAND_TITLE, BRAND_SUB, LOGO } from "./config.js";
 import { logoSrc } from "./brand.js";
-import { TEAMS, attemptKey } from "./teams.js";
+import { TEAMS, attemptKey, CONFIDENCE } from "./teams.js";
 
 export function initReport(ctx) {
   const be = ctx.be;
@@ -65,7 +65,7 @@ export function initReport(ctx) {
         const ok = c != null && c === q.correct;
         let lastC = null;
         if (q.attempts > 1) { const b = pick(attemptKey(q.id, q.attempts), uid); lastC = b ? b.c : null; }
-        return { q, c, ok, lastC, fixed: q.attempts > 1 && !ok && lastC === q.correct };
+        return { q, c, ok, lastC, f: a && a.f != null ? a.f : null, fixed: q.attempts > 1 && !ok && lastC === q.correct };
       });
       const opens = openQs.map((q) => {
         let t = null;
@@ -103,13 +103,13 @@ export function initReport(ctx) {
 
     const table = h("table", { class: "tbl" },
       h("thead", {}, h("tr", {},
-        h("th", {}, "#"), h("th", {}, "Họ tên"), hasTeams ? h("th", {}, "Đội") : null, h("th", {}, "Lớp"), h("th", {}, "Trường"), h("th", {}, "SĐT"), h("th", {}, "Email"),
+        h("th", {}, "#"), h("th", {}, "Họ tên"), hasTeams ? h("th", {}, "Đội") : null, h("th", {}, "Lớp"), h("th", {}, "Trường"), h("th", {}, "SĐT"), h("th", {}, "Email"), h("th", {}, "Mục tiêu"),
         h("th", {}, "Đúng"), h("th", {}, "Điểm"),
         qs.map((q) => h("th", { class: "c", title: toPlain(q.html) }, `C${q.no}`)),
         h("th", {}, ""))),
       h("tbody", {},
         rows.map((r, i) => h("tr", {},
-          h("td", {}, i + 1), h("td", {}, r.s.name), hasTeams ? h("td", {}, r.team) : null, h("td", {}, r.s.klass), h("td", {}, r.s.school), h("td", {}, r.s.phone), h("td", {}, r.s.email),
+          h("td", {}, i + 1), h("td", {}, r.s.name), hasTeams ? h("td", {}, r.team) : null, h("td", {}, r.s.klass), h("td", {}, r.s.school), h("td", {}, r.s.phone), h("td", {}, r.s.email), h("td", { class: "c" }, r.s.target || ""),
           h("td", { class: "c" }, `${r.right}/${n}`), h("td", { class: "c" }, score10(r, n).toFixed(1)),
           r.res.map((x) => h("td", { class: "c", title: x.fixed ? "Sai ở lần đầu, đã đúng khi hỏi lại" : "" },
             x.c == null ? h("span", { class: "muted" }, "–") : h("span", { class: x.ok ? "y" : "n" }, LETTERS[x.c]),
@@ -119,11 +119,11 @@ export function initReport(ctx) {
             h("button", { class: "btn sm", onclick: () => pdfOne(r) }, "PDF"),
             h("button", { class: "btn sm", onclick: () => emailOne(r) }, "✉")))))),
       h("tfoot", {}, h("tr", {},
-        h("td", { colspan: hasTeams ? 9 : 8 }, h("b", {}, "Tỉ lệ đúng từng câu (lần đầu)")),
+        h("td", { colspan: hasTeams ? 10 : 9 }, h("b", {}, "Tỉ lệ đúng từng câu (lần đầu)")),
         qStats.map((s) => h("td", { class: "c" }, s.answered ? `${Math.round((s.right / s.answered) * 100)}%` : "–")),
         h("td", {})),
         qStats.some((s) => s.lastPct != null) ? h("tr", {},
-          h("td", { colspan: hasTeams ? 9 : 8 }, h("b", {}, "Sau khi hỏi lại")),
+          h("td", { colspan: hasTeams ? 10 : 9 }, h("b", {}, "Sau khi hỏi lại")),
           qStats.map((s) => h("td", { class: "c" }, s.lastPct != null ? h("b", { class: "y" }, `${s.lastPct}%`) : "")),
           h("td", {})) : null));
 
@@ -157,24 +157,24 @@ export function initReport(ctx) {
     const { run, rows, qs, openQs, qStats, hasTeams } = data;
     if (window.DEMO_MODE) return toast("Bản demo không tải file được. Trên web thật sẽ tải về file Excel bảng điểm.", 3500);
     const n = qs.length;
-    const head = ["STT", "Họ tên", "Đội", "Lớp", "Trường", "SĐT", "Email", "Số câu đúng", "Tổng số câu", "Điểm (thang 10)", "Câu sai", "Câu không trả lời", "Sửa đúng khi hỏi lại",
+    const head = ["STT", "Họ tên", "Đội", "Lớp", "Trường", "SĐT", "Email", "Mục tiêu cuối kỳ 1", "Số câu đúng", "Tổng số câu", "Điểm (thang 10)", "Câu sai", "Câu không trả lời", "Sửa đúng khi hỏi lại",
       ...qs.map((q) => `Câu ${q.no}`), ...openQs.map((q) => `Câu ${q.no} (mở)`)];
     const aoa = [[run.title], [`Ngày: ${fmtDate(run.startedAt)}`], [], head];
     rows.forEach((r, i) => {
-      aoa.push([i + 1, r.s.name, r.team, r.s.klass, r.s.school, String(r.s.phone), r.s.email, r.right, n, score10(r, n),
+      aoa.push([i + 1, r.s.name, r.team, r.s.klass, r.s.school, String(r.s.phone), r.s.email, r.s.target || "", r.right, n, score10(r, n),
         r.res.filter((x) => x.c != null && !x.ok).map((x) => x.q.no).join(", "),
         r.res.filter((x) => x.c == null).map((x) => x.q.no).join(", "),
         r.res.filter((x) => x.fixed).map((x) => x.q.no).join(", "),
-        ...r.res.map((x) => (x.c == null ? "-" : `${LETTERS[x.c]} ${x.ok ? "✓" : "✗"}${x.fixed ? ` → ${LETTERS[x.lastC]} ✓` : ""}`)),
+        ...r.res.map((x) => (x.c == null ? "-" : `${LETTERS[x.c]} ${x.ok ? "✓" : "✗"}${x.f != null ? ` (${CONFIDENCE[x.f].label.toLowerCase()})` : ""}${x.fixed ? ` → ${LETTERS[x.lastC]} ✓` : ""}`)),
         ...r.opens.map((o) => o.t || "")]);
     });
     aoa.push([]);
-    aoa.push(["", "Đáp án đúng", ...Array(11).fill(""), ...qs.map((q) => (q.correct != null ? LETTERS[q.correct] : ""))]);
-    aoa.push(["", "Tỉ lệ đúng (lần đầu)", ...Array(11).fill(""), ...qStats.map((s) => (s.answered ? `${Math.round((s.right / s.answered) * 100)}%` : ""))]);
-    if (qStats.some((s) => s.lastPct != null)) aoa.push(["", "Tỉ lệ đúng sau khi hỏi lại", ...Array(11).fill(""), ...qStats.map((s) => (s.lastPct != null ? `${s.lastPct}%` : ""))]);
+    aoa.push(["", "Đáp án đúng", ...Array(12).fill(""), ...qs.map((q) => (q.correct != null ? LETTERS[q.correct] : ""))]);
+    aoa.push(["", "Tỉ lệ đúng (lần đầu)", ...Array(12).fill(""), ...qStats.map((s) => (s.answered ? `${Math.round((s.right / s.answered) * 100)}%` : ""))]);
+    if (qStats.some((s) => s.lastPct != null)) aoa.push(["", "Tỉ lệ đúng sau khi hỏi lại", ...Array(12).fill(""), ...qStats.map((s) => (s.lastPct != null ? `${s.lastPct}%` : ""))]);
     const XLSX = window.XLSX;
     const ws = XLSX.utils.aoa_to_sheet(aoa);
-    ws["!cols"] = [6, 24, 10, 8, 22, 13, 26, 10, 10, 12, 14, 16, 16, ...qs.map(() => 9), ...openQs.map(() => 40)].map((w) => ({ wch: w }));
+    ws["!cols"] = [6, 24, 10, 8, 22, 13, 26, 12, 10, 10, 12, 14, 16, 16, ...qs.map(() => 9), ...openQs.map(() => 40)].map((w) => ({ wch: w }));
     if (!hasTeams) ws["!cols"][2] = { wch: 4 };
     const qSheet = XLSX.utils.aoa_to_sheet([["Câu", "Nội dung", "A", "B", "C", "D", "Đáp án", "Tỉ lệ đúng", "Giải thích"],
       ...qs.map((q, k) => [q.no, toPlain(q.html), ...[0, 1, 2, 3].map((i) => (q.options[i] != null ? toPlain(q.options[i]) : "")),
@@ -200,6 +200,7 @@ export function initReport(ctx) {
       h("div", { class: "info" },
         h("div", {}, h("b", {}, "Họ tên: "), r.s.name), h("div", {}, h("b", {}, "Lớp: "), r.s.klass),
         h("div", {}, h("b", {}, "Trường: "), r.s.school), h("div", {}, h("b", {}, "Email: "), r.s.email),
+        r.s.target ? h("div", {}, h("b", {}, "Mục tiêu cuối kỳ 1: "), r.s.target) : null,
         r.team ? h("div", {}, h("b", {}, "Đội: "), r.team) : null),
       h("div", { class: "score" },
         h("div", {}, h("b", {}, `${r.right}/${n}`), "câu đúng"),
@@ -225,6 +226,8 @@ export function initReport(ctx) {
       });
       d.append(h("div", { class: "verdict", style: `color:${kind === "r" ? "#05603a" : kind === "w" ? "#b42318" : "#475467"}` },
         kind === "r" ? `Bạn chọn ${LETTERS[x.c]} – Đúng` : kind === "w" ? `Bạn chọn ${LETTERS[x.c]} – Sai. Đáp án đúng: ${LETTERS[q.correct]}` : `Bạn chưa trả lời. Đáp án đúng: ${LETTERS[q.correct] ?? "?"}`));
+      if (x.f != null) d.append(h("div", { class: "small", style: `color:${x.ok && x.f === 2 ? "#A85500" : "#667085"}` },
+        `Độ tự tin bạn chọn: ${CONFIDENCE[x.f].icon} ${CONFIDENCE[x.f].label}${x.ok && x.f === 2 ? " (đúng nhưng còn đoán, nên ôn lại câu này)" : ""}${!x.ok && x.f === 0 ? " (chắc chắn mà chưa đúng, đây là chỗ cần ôn nhất)" : ""}`));
       if (x.fixed) d.append(h("div", { class: "verdict", style: "color:#05603a" }, `✓ Khi được hỏi lại, bạn đã chọn đúng (${LETTERS[x.lastC]}). Tiến bộ ngay trong buổi!`));
       if (q.explain || q.explainImage) {
         const ex = h("div", { class: "ex" }, h("b", {}, "Giải thích: "));
@@ -326,7 +329,7 @@ export function initReport(ctx) {
     const lines = [
       `Chào ${r.s.name},`, "",
       `Đây là kết quả buổi học "${run.title}" ngày ${fmtDate(run.startedAt).slice(0, 10)} của bạn:`,
-      `• Làm đúng: ${r.right}/${n} câu (điểm ${score10(r, n).toFixed(1)}/10)`,
+      `• Làm đúng: ${r.right}/${n} câu (điểm ${score10(r, n).toFixed(1)}/10)${r.s.target ? ` · Mục tiêu cuối kỳ 1 của bạn: ${r.s.target}` : ""}`,
       `• Sai: ${r.wrong} câu · Chưa trả lời: ${r.skip} câu`,
       ...(r.fixedN ? [`• Sửa đúng khi được hỏi lại: ${r.fixedN} câu 👏`] : []), "",
     ];

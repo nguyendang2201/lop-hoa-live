@@ -10,3 +10,16 @@ export const TEAMS = [
 export const MAX_OPEN_LEN = 200;
 // khóa câu trả lời theo lần hỏi: lần 1 = id câu, lần 2 = id~2, ...
 export const attemptKey = (qid, n) => (n > 1 ? `${qid}~${n}` : qid);
+
+// Thả cảm xúc (ẩn danh) và độ tự tin khi chọn đáp án
+export const REACTIONS = [
+  { icon: "💡", label: "Hiểu rồi" },
+  { icon: "❓", label: "Chưa hiểu" },
+  { icon: "🤯", label: "Khó quá" },
+  { icon: "👏", label: "Hay quá" },
+];
+export const CONFIDENCE = [
+  { icon: "🎯", label: "Chắc chắn" },
+  { icon: "🤔", label: "Phân vân" },
+  { icon: "🎲", label: "Đoán" },
+];

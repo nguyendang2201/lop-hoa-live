@@ -2,7 +2,7 @@ import { createBackend, isConfigured } from "./backend.js";
 import { BRAND } from "./config.js";
 import { renderBrand } from "./brand.js";
 import { renderRich, LETTERS, escapeHtml } from "./richtext.js";
-import { TEAMS, MAX_OPEN_LEN } from "./teams.js";
+import { TEAMS, MAX_OPEN_LEN, REACTIONS, CONFIDENCE } from "./teams.js";
 
 // Khi nhúng vào LadiPage, giao diện nằm trong Shadow DOM (window.__LHL_ROOT)
 const ROOT = window.__LHL_ROOT || document;
@@ -26,6 +26,10 @@ let myChoice = null;        // đáp án đã gửi thành công (từ server)
 let myText = null;          // câu trả lời mở đã gửi
 let lastCalledAt = 0;
 let pending = null;         // đáp án đang gửi
+let myConf = null;          // độ tự tin: 0 chắc chắn · 1 phân vân · 2 đoán
+let celebrated = null;      // đã hiện hiệu ứng cho lần công bố nào
+let streak = 0, streakRun = null;
+const FIELDS = ["name", "klass", "school", "phone", "email", "target"];
 let renderedQid = null;
 let tick = null;
 
@@ -35,11 +39,11 @@ function show(id) {
 
 // ---------- Đăng nhập ----------
 const form = $("loginForm");
-if (profile) for (const k of ["name", "klass", "school", "phone", "email"]) form.elements[k].value = profile[k] || "";
+if (profile) for (const k of FIELDS) form.elements[k].value = profile[k] || "";
 
 form.addEventListener("submit", async (e) => {
   e.preventDefault();
-  const v = Object.fromEntries(["name", "klass", "school", "phone", "email"].map((k) => [k, form.elements[k].value.trim().replace(/\s+/g, " ")]));
+  const v = Object.fromEntries(FIELDS.map((k) => [k, form.elements[k].value.trim().replace(/\s+/g, " ")]));
   const err = (m) => { $("loginErr").textContent = m; };
   if (v.name.length < 2) return err("Bạn nhập họ và tên nhé.");
   if (!v.klass) return err("Bạn nhập lớp nhé.");
@@ -48,6 +52,9 @@ form.addEventListener("submit", async (e) => {
   if (digits.length < 9 || digits.length > 11) return err("Số điện thoại chưa đúng.");
   v.phone = digits;
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email)) return err("Email chưa đúng.");
+  const tg = parseFloat(v.target.replace(",", "."));
+  if (!(tg >= 0 && tg <= 10)) return err("Điểm mục tiêu là một số từ 0 đến 10 nhé (VD: 8,5).");
+  v.target = String(Math.round(tg * 100) / 100).replace(".", ",");
   err("");
   $("loginBtn").disabled = true;
   try {
@@ -84,7 +91,7 @@ if (be) {
   be.onAuth((u) => {
     if (!first) return;
     first = false;
-    if (u && profile) enter();
+    if (u && profile && profile.target) enter();   // thiếu điểm mục tiêu thì hiện lại form để điền
   });
 }
 
@@ -98,7 +105,7 @@ async function register(run) {
 
 function clearMine() {
   if (stopMine) stopMine();
-  stopMine = null; mineKey = null; myChoice = null; myText = null; pending = null;
+  stopMine = null; mineKey = null; myChoice = null; myText = null; pending = null; myConf = null;
 }
 
 function onLive(v) {
@@ -109,8 +116,10 @@ function onLive(v) {
     $("waitSub").textContent = "Khi thầy/cô bắt đầu buổi học, trang này sẽ tự cập nhật.";
     return show("scrWait");
   }
-  if (live.state === "ended") { clearMine(); renderedQid = null; $("calledBox").classList.add("hidden"); return show("scrEnd"); }
+  if (live.state === "ended") { clearMine(); renderedQid = null; $("calledBox").classList.add("hidden"); $("reactBar").classList.add("hidden"); return show("scrEnd"); }
   if (registeredFor !== live.run) register(live.run);
+  if (streakRun !== live.run) { streakRun = live.run; streak = 0; }
+  $("reactBar").classList.remove("hidden");
   paintTeam();
   paintCalled();
 
@@ -131,6 +140,7 @@ function onLive(v) {
       const fresh = a && a.at >= live.startedAt - 5000;
       myChoice = fresh && a.c != null ? a.c : null;
       myText = fresh && a.t != null ? a.t : null;
+      myConf = fresh && a.f != null ? a.f : null;
       if (pending != null && myChoice === pending) pending = null;
       paint();
     });
@@ -176,7 +186,9 @@ async function choose(i) {
   pending = i;
   paint();
   try {
-    await be.set(`answers/${live.run}/${QK()}/${be.uid()}`, { c: i, at: be.TS });
+    const v = { c: i, at: be.TS };
+    if (myConf != null) v.f = myConf;
+    await be.set(`answers/${live.run}/${QK()}/${be.uid()}`, v);
   } catch (e) {
     console.warn(e);
     pending = null;
@@ -198,6 +210,67 @@ $("openSend").addEventListener("click", async () => {
   finally { $("openSend").disabled = false; }
 });
 $("calledOk").addEventListener("click", () => $("calledBox").classList.add("hidden"));
+
+// ---------- Độ tự tin ----------
+$("confBox").querySelectorAll("button").forEach((b) => b.addEventListener("click", async () => {
+  const f = +b.dataset.f;
+  const c = pending != null ? pending : myChoice;
+  if (c == null || !isOpen()) return;
+  myConf = f; paint();
+  try { await be.set(`answers/${live.run}/${QK()}/${be.uid()}`, { c, f, at: be.TS }); }
+  catch (e) { console.warn(e); }
+}));
+
+// ---------- Thả cảm xúc (không hiện tên) ----------
+let reactCooldown = 0;
+$("reactBar").querySelectorAll("button").forEach((b) => b.addEventListener("click", async () => {
+  if (!live || !live.run || live.state === "ended" || Date.now() < reactCooldown) return;
+  reactCooldown = Date.now() + 3000;
+  const bar = $("reactBar");
+  bar.classList.add("cool");
+  setTimeout(() => bar.classList.remove("cool"), 3000);
+  const e = +b.dataset.e;
+  const pop = document.createElement("span");
+  pop.className = "react-pop"; pop.textContent = REACTIONS[e].icon;
+  b.appendChild(pop); setTimeout(() => pop.remove(), 900);
+  try { await be.set(`reactions/${live.run}/${be.newKey(`reactions/${live.run}`)}`, { e, uid: be.uid(), at: be.TS }); }
+  catch (err) { console.warn(err); }
+}));
+
+// ---------- Hiệu ứng khi công bố đáp án ----------
+const PRAISE = ["Chính xác! 🎉", "Quá đỉnh! ✨", "Chuẩn luôn! 💯", "Tuyệt vời! 🌟", "Đúng rồi, giỏi lắm! 👏"];
+const CHEER = ["Chưa đúng, không sao, sai đâu ôn đó nhé 💪", "Gần rồi! Xem giải thích bên dưới nha 👇", "Câu này nhiều bạn nhầm lắm, đọc kỹ giải thích nhé 📖"];
+const pickOne = (a) => a[Math.floor(Math.random() * a.length)];
+let revealMsg = null;
+function confetti() {
+  if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const box = $("confetti");
+  const colors = ["#F59A1F", "#2B3691", "#C92A2A", "#2BB24C", "#F89524"];
+  box.innerHTML = "";
+  for (let i = 0; i < 46; i++) {
+    const p = document.createElement("i");
+    p.style.left = `${Math.random() * 100}%`;
+    p.style.background = colors[i % colors.length];
+    p.style.animationDelay = `${Math.random() * 0.4}s`;
+    p.style.animationDuration = `${1.6 + Math.random() * 1.2}s`;
+    p.style.transform = `rotate(${Math.random() * 360}deg)`;
+    box.appendChild(p);
+  }
+  setTimeout(() => { box.innerHTML = ""; }, 3200);
+}
+function onReveal(chosen) {
+  if (celebrated === mineKey) return;
+  celebrated = mineKey;
+  if (chosen != null && chosen === live.correct) {
+    streak += 1;
+    confetti();
+    revealMsg = { cls: "ok", text: myConf === 2 ? "Đúng rồi! Nhưng bạn đã đoán, đọc kỹ giải thích để lần sau chắc chắn nhé 🎲→🎯" : pickOne(PRAISE) };
+  } else {
+    streak = 0;
+    revealMsg = chosen == null ? null
+      : { cls: "bad", text: myConf === 0 ? `Bạn đã chắc chắn mà chưa đúng, đây là chỗ đáng ôn nhất! Đáp án đúng là ${LETTERS[live.correct]}` : `${pickOne(CHEER)} · Đáp án đúng là ${LETTERS[live.correct]}` };
+  }
+}
 
 function paintTeam() {
   const b = $("teamBadge");
@@ -260,6 +333,11 @@ function paint() {
   const box = $("opts");
   box.classList.toggle("locked", !open);
   box.classList.toggle("revealed", revealed);
+  if (revealed) onReveal(chosen);
+  else if (celebrated !== mineKey) revealMsg = null;
+  const cb = $("confBox");
+  cb.classList.toggle("hidden", !(open && chosen != null));
+  cb.querySelectorAll("button").forEach((b) => b.classList.toggle("on", +b.dataset.f === myConf));
   [...box.children].forEach((b, i) => {
     b.disabled = !open;
     b.classList.toggle("chosen", chosen === i);
@@ -285,14 +363,16 @@ function paint() {
   }
   const L = (i) => LETTERS[i];
   if (flashMsg) { cls = "bad"; msg = flashMsg; }
-  else if (open) msg = chosen == null ? "Chọn một đáp án" : `Bạn đã chọn ${L(chosen)} · có thể đổi trước khi hết giờ`;
+  else if (open) msg = chosen == null ? "Chọn một đáp án" : `Bạn đã chọn ${L(chosen)}${myConf != null ? ` · ${CONFIDENCE[myConf].icon}` : ""} · có thể đổi trước khi hết giờ`;
   else if (live.state === "open" || live.state === "closed") {
     cls = "neutral";
     msg = chosen == null ? "Hết giờ · Bạn chưa trả lời câu này" : `Hết giờ · Bạn chọn ${L(chosen)}. Chờ thầy/cô công bố đáp án…`;
   } else if (revealed) {
     if (chosen == null) { cls = "neutral"; msg = `Bạn không trả lời · Đáp án đúng là ${L(live.correct)}`; }
+    else if (revealMsg) { cls = revealMsg.cls; msg = revealMsg.text; }
     else if (chosen === live.correct) { cls = "ok"; msg = "Chính xác! 🎉"; }
     else { cls = "bad"; msg = `Chưa đúng · Đáp án đúng là ${L(live.correct)}`; }
+    if (chosen === live.correct && streak >= 2) msg += ` · 🔥 ${streak} câu đúng liên tiếp`;
   }
   st.className = `status ${cls}`;
   st.textContent = msg;

@@ -31,6 +31,7 @@
       </div>
       <label class="field"><span>Số điện thoại</span><input type="tel" name="phone" autocomplete="tel" inputmode="tel" required maxlength="15"></label>
       <label class="field"><span>Email (để nhận report)</span><input type="email" name="email" autocomplete="email" required maxlength="100"></label>
+      <label class="field"><span>Điểm mục tiêu cuối kỳ 1</span><input type="text" name="target" inputmode="decimal" placeholder="VD: 8,5" required maxlength="5"></label>
       <div class="error" id="loginErr"></div>
       <button class="btn primary big" style="width:100%" id="loginBtn">Vào lớp</button>
     </form>
@@ -56,6 +57,14 @@
       <div class="q-text" id="qText"></div>
       <img class="q-img hidden" id="qImg" alt="">
       <div class="opts" id="opts"></div>
+      <div class="conf hidden" id="confBox">
+        <span class="small">Bạn chắc chắn không?</span>
+        <div class="conf-btns">
+          <button type="button" data-f="0">🎯 Chắc chắn</button>
+          <button type="button" data-f="1">🤔 Phân vân</button>
+          <button type="button" data-f="2">🎲 Đoán</button>
+        </div>
+      </div>
       <div class="open-input hidden" id="openBox">
         <textarea id="openText" maxlength="200" placeholder="Gõ câu trả lời của bạn…"></textarea>
         <div class="row"><span class="small muted" id="openCount">0/200</span><div class="spacer"></div><button class="btn primary" id="openSend" type="button">Gửi</button></div>
@@ -65,6 +74,15 @@
       <div class="team-board-s hidden" id="teamBoard"></div>
     </div>
   </div>
+
+  <!-- Thả cảm xúc -->
+  <div class="react-bar hidden" id="reactBar">
+    <button type="button" data-e="0" title="Hiểu rồi">💡<span>Hiểu rồi</span></button>
+    <button type="button" data-e="1" title="Chưa hiểu">❓<span>Chưa hiểu</span></button>
+    <button type="button" data-e="2" title="Khó quá">🤯<span>Khó quá</span></button>
+    <button type="button" data-e="3" title="Hay quá">👏<span>Hay quá</span></button>
+  </div>
+  <div class="confetti" id="confetti" aria-hidden="true"></div>
 
   <!-- Được gọi tên -->
   <div class="called hidden" id="calledBox"><div class="box">
