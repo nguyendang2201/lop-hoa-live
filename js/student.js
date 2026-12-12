@@ -1,7 +1,8 @@
 import { createBackend, isConfigured } from "./backend.js";
 import { BRAND } from "./config.js";
 import { renderBrand } from "./brand.js";
-import { renderRich, LETTERS } from "./richtext.js";
+import { renderRich, LETTERS, escapeHtml } from "./richtext.js";
+import { TEAMS, MAX_OPEN_LEN } from "./teams.js";
 
 // Khi nhúng vào LadiPage, giao diện nằm trong Shadow DOM (window.__LHL_ROOT)
 const ROOT = window.__LHL_ROOT || document;
@@ -22,6 +23,8 @@ let stopLive = null;
 let stopMine = null;
 let mineKey = null;
 let myChoice = null;        // đáp án đã gửi thành công (từ server)
+let myText = null;          // câu trả lời mở đã gửi
+let lastCalledAt = 0;
 let pending = null;         // đáp án đang gửi
 let renderedQid = null;
 let tick = null;
@@ -95,7 +98,7 @@ async function register(run) {
 
 function clearMine() {
   if (stopMine) stopMine();
-  stopMine = null; mineKey = null; myChoice = null; pending = null;
+  stopMine = null; mineKey = null; myChoice = null; myText = null; pending = null;
 }
 
 function onLive(v) {
@@ -106,8 +109,10 @@ function onLive(v) {
     $("waitSub").textContent = "Khi thầy/cô bắt đầu buổi học, trang này sẽ tự cập nhật.";
     return show("scrWait");
   }
-  if (live.state === "ended") { clearMine(); renderedQid = null; return show("scrEnd"); }
+  if (live.state === "ended") { clearMine(); renderedQid = null; $("calledBox").classList.add("hidden"); return show("scrEnd"); }
   if (registeredFor !== live.run) register(live.run);
+  paintTeam();
+  paintCalled();
 
   if (live.state === "idle" || !live.qid || !live.q) {
     renderedQid = null;
@@ -117,13 +122,15 @@ function onLive(v) {
     return show("scrWait");
   }
 
-  const key = `${live.run}/${live.qid}/${live.startedAt}`;
+  const key = `${live.run}/${QK()}/${live.startedAt}`;
   if (mineKey !== key) {
     clearMine();
     mineKey = key;
-    stopMine = be.listen(`answers/${live.run}/${live.qid}/${be.uid()}`, (a) => {
+    stopMine = be.listen(`answers/${live.run}/${QK()}/${be.uid()}`, (a) => {
       // chỉ tính câu trả lời của lần bật hiện tại
-      myChoice = a && a.at >= live.startedAt - 5000 ? a.c : null;
+      const fresh = a && a.at >= live.startedAt - 5000;
+      myChoice = fresh && a.c != null ? a.c : null;
+      myText = fresh && a.t != null ? a.t : null;
       if (pending != null && myChoice === pending) pending = null;
       paint();
     });
@@ -142,7 +149,11 @@ function buildQuestion() {
   if (q.image) { img.src = q.image; img.classList.remove("hidden"); } else img.classList.add("hidden");
   const box = $("opts");
   box.innerHTML = "";
-  (q.options || []).forEach((h, i) => {
+  const isOpenQ = q.type === "open";
+  box.classList.toggle("hidden", isOpenQ);
+  $("openBox").classList.toggle("hidden", !isOpenQ);
+  if (isOpenQ) { $("openText").value = ""; $("openCount").textContent = `0/${MAX_OPEN_LEN}`; }
+  (isOpenQ ? [] : q.options || []).forEach((h, i) => {
     const b = document.createElement("button");
     b.className = "opt"; b.dataset.i = i; b.type = "button";
     b.innerHTML = `<span class="L">${LETTERS[i]}</span><span class="T"></span><span class="tag"></span>`;
@@ -165,13 +176,57 @@ async function choose(i) {
   pending = i;
   paint();
   try {
-    await be.set(`answers/${live.run}/${live.qid}/${be.uid()}`, { c: i, at: be.TS });
+    await be.set(`answers/${live.run}/${QK()}/${be.uid()}`, { c: i, at: be.TS });
   } catch (e) {
     console.warn(e);
     pending = null;
     paint();
     flashStatus("Hết giờ — đáp án không được ghi nhận.");
   }
+}
+
+const QK = () => live.qkey || live.qid;
+const isOpenNow = () => live && live.q && live.q.type === "open";
+
+$("openText").addEventListener("input", () => { $("openCount").textContent = `${$("openText").value.length}/${MAX_OPEN_LEN}`; });
+$("openSend").addEventListener("click", async () => {
+  const t = $("openText").value.trim().slice(0, MAX_OPEN_LEN);
+  if (!t || !isOpen()) return;
+  $("openSend").disabled = true;
+  try { await be.set(`answers/${live.run}/${QK()}/${be.uid()}`, { t, at: be.TS }); }
+  catch (e) { console.warn(e); flashStatus("Hết giờ — câu trả lời không được ghi nhận."); }
+  finally { $("openSend").disabled = false; }
+});
+$("calledOk").addEventListener("click", () => $("calledBox").classList.add("hidden"));
+
+function paintTeam() {
+  const b = $("teamBadge");
+  const t = live && live.teamsN && live.teamOf ? live.teamOf[be.uid()] : null;
+  if (t == null || !TEAMS[t]) { b.classList.add("hidden"); return; }
+  b.textContent = TEAMS[t].name;
+  b.style.background = TEAMS[t].color;
+  b.classList.remove("hidden");
+}
+function paintCalled() {
+  const c = live && live.called;
+  if (!c || c.at <= lastCalledAt) return;
+  lastCalledAt = c.at;
+  if (c.uid === be.uid() && be.serverNow() - c.at < 60000) {
+    $("calledBox").classList.remove("hidden");
+    try { navigator.vibrate && navigator.vibrate(200); } catch { /* bỏ qua */ }
+  }
+}
+function paintTeamBoard(show) {
+  const el = $("teamBoard");
+  const scores = live && live.teamsN && live.teamScores;
+  if (!show || !scores) { el.classList.add("hidden"); return; }
+  const mine = live.teamOf ? live.teamOf[be.uid()] : null;
+  const max = Math.max(1, ...scores);
+  el.innerHTML = "<h3>👥 Bảng điểm đội</h3>" + scores.map((s, t) => ({ s, t })).sort((a, b) => b.s - a.s).map(({ s, t }) =>
+    `<div class="tb-row ${t === mine ? "mine" : ""}"><span class="tb-dot" style="background:${TEAMS[t].color}"></span>`
+    + `<span class="tb-name">${escapeHtml(TEAMS[t].name)}${t === mine ? " <small>(đội bạn)</small>" : ""}</span>`
+    + `<span class="tb-bar"><i style="width:${(s / max) * 100}%;background:${TEAMS[t].color}"></i></span><b class="tb-pts">${s}</b></div>`).join("");
+  el.classList.remove("hidden");
 }
 
 let flashMsg = null;
@@ -216,6 +271,18 @@ function paint() {
 
   const st = $("status");
   let cls = "info", msg = "";
+  if (isOpenNow()) {
+    $("openText").disabled = !open;
+    $("openSend").disabled = !open;
+    $("openSend").textContent = myText != null ? "Gửi lại" : "Gửi";
+    if (flashMsg) { cls = "bad"; msg = flashMsg; }
+    else if (open) msg = myText != null ? "Đã gửi ✓ · có thể sửa và gửi lại trước khi hết giờ" : "Gõ câu trả lời rồi bấm Gửi";
+    else { cls = "neutral"; msg = myText != null ? "Đã đóng câu hỏi · Cảm ơn bạn đã chia sẻ!" : "Đã đóng câu hỏi · Bạn chưa gửi câu trả lời"; }
+    st.className = `status ${cls}`; st.textContent = msg; st.classList.remove("hidden");
+    $("explain").classList.add("hidden");
+    paintTeamBoard(false);
+    return;
+  }
   const L = (i) => LETTERS[i];
   if (flashMsg) { cls = "bad"; msg = flashMsg; }
   else if (open) msg = chosen == null ? "Chọn một đáp án" : `Bạn đã chọn ${L(chosen)} · có thể đổi trước khi hết giờ`;
@@ -241,4 +308,5 @@ function paint() {
     if (live.explainImage) { ei.src = live.explainImage; ei.classList.remove("hidden"); } else ei.classList.add("hidden");
   }
   if (!hasEx) ex.dataset.k = "";
+  paintTeamBoard(revealed);
 }

@@ -149,6 +149,7 @@ function normQ(q) {
   while (options.length < 4) options.push("");
   return {
     id: q.id || Math.random().toString(36).slice(2, 10),
+    type: q.type === "open" ? "open" : "choice",
     html: q.html || "", options, correct: q.correct ?? null,
     explain: q.explain || "", image: q.image || "", explainImage: q.explainImage || "",
     time: q.time || DEFAULT_TIME,
@@ -196,10 +197,14 @@ function markDirty() {
 }
 
 function cleanForSave(q) {
+  if (q.type === "open") {
+    return { id: q.id, type: "open", html: sanitize(q.html), options: [], correct: null, explain: sanitize(q.explain),
+      image: q.image || "", explainImage: q.explainImage || "", time: Math.max(5, Math.min(600, +q.time || 90)) };
+  }
   const options = q.options.map((o) => sanitize(o));
   while (options.length > 2 && !options[options.length - 1].replace(/<br>/g, "").trim()) options.pop();
   return {
-    id: q.id, html: sanitize(q.html), options,
+    id: q.id, type: "choice", html: sanitize(q.html), options,
     correct: q.correct != null && q.correct < options.length ? q.correct : null,
     explain: sanitize(q.explain), image: q.image || "", explainImage: q.explainImage || "",
     time: Math.max(5, Math.min(600, +q.time || DEFAULT_TIME)),
@@ -208,7 +213,7 @@ function cleanForSave(q) {
 
 async function saveSet() {
   const qs = editor.data.questions.map(cleanForSave);
-  const bad = qs.map((q, i) => (q.correct == null ? i + 1 : null)).filter(Boolean);
+  const bad = qs.map((q, i) => (q.type !== "open" && q.correct == null ? i + 1 : null)).filter(Boolean);
   if (bad.length && !confirm(`Câu ${bad.join(", ")} chưa chọn đáp án đúng. Vẫn lưu?`)) return;
   const data = { title: editor.data.title.trim() || "Bộ câu hỏi", questions: qs, updatedAt: be.TS, createdAt: editor.data.createdAt || be.TS };
   const b = document.getElementById("saveBtn");
@@ -291,6 +296,10 @@ function previewOf(q) {
   const box = h("div", { class: "preview" }, h("div", { class: "small muted" }, "Học sinh sẽ thấy:"));
   box.append(richNode(q.html, "div", "q-text"));
   if (q.image) box.append(h("img", { src: q.image, class: "q-img", style: "max-height:200px" }));
+  if (q.type === "open") {
+    box.append(h("div", { class: "rich", style: "color:#999;min-height:56px" }, "Học sinh gõ câu trả lời ngắn (tối đa 200 ký tự)…"));
+    return box;
+  }
   q.options.forEach((o, i) => {
     if (!o && i >= 2) return;
     const line = h("div", { style: `margin:2px 0;${q.correct === i ? "color:var(--ok);font-weight:700" : ""}` }, `${LETTERS[i]}. `);
@@ -303,12 +312,13 @@ function previewOf(q) {
 }
 
 function questionCard(q, idx) {
-  const card = h("div", { class: `qedit ${q.correct == null ? "bad" : ""}` });
+  const needKey = () => q.type !== "open" && q.correct == null;
+  const card = h("div", { class: `qedit ${needKey() ? "bad" : ""}` });
   const prev = h("div");
   let tm;
   const changed = () => {
     markDirty();
-    card.classList.toggle("bad", q.correct == null);
+    card.classList.toggle("bad", needKey());
     clearTimeout(tm);
     tm = setTimeout(() => { prev.innerHTML = ""; prev.append(previewOf(q)); }, 250);
   };
@@ -318,7 +328,10 @@ function questionCard(q, idx) {
   card.append(
     h("div", { class: "hdr" },
       h("span", { class: "pill blue" }, `Câu ${idx + 1}`),
-      q.correct == null ? h("span", { class: "pill bad" }, "Chưa chọn đáp án đúng") : null,
+      q.type === "open" ? h("span", { class: "pill blue" }, "Câu hỏi mở") : null,
+      needKey() ? h("span", { class: "pill bad" }, "Chưa chọn đáp án đúng") : null,
+      h("label", { class: "small row", style: "gap:4px", title: "Học sinh tự gõ câu trả lời ngắn, không chấm điểm" },
+        h("input", { type: "checkbox", checked: q.type === "open", onchange: (e) => { q.type = e.target.checked ? "open" : "choice"; markDirty(); renderQuestions(); } }), "Câu mở"),
       h("div", { class: "spacer" }),
       h("label", { class: "small row", style: "gap:4px" }, "⏱",
         h("input", { type: "number", min: 5, max: 600, value: q.time, style: "width:76px;padding:4px 8px", oninput: (e) => { q.time = +e.target.value; markDirty(); } }), "giây"),
@@ -330,7 +343,7 @@ function questionCard(q, idx) {
     imagePicker(q, "image", "Ảnh cho câu hỏi", changed),
   );
   const group = `ok_${q.id}`;
-  q.options.forEach((o, i) => {
+  if (q.type !== "open") q.options.forEach((o, i) => {
     const row = h("div", { class: `optrow ${q.correct === i ? "isok" : ""}` });
     const radio = h("input", { type: "radio", name: group, title: "Đáp án đúng", onchange: () => {
       q.correct = i;
@@ -344,7 +357,7 @@ function questionCard(q, idx) {
     card.append(row);
   });
   card.append(
-    h("div", { class: "small", style: "margin:10px 0 4px;font-weight:600" }, "Giải thích (hiện khi công bố đáp án)"),
+    h("div", { class: "small", style: "margin:10px 0 4px;font-weight:600" }, q.type === "open" ? "Gợi ý trả lời (chỉ giáo viên thấy, có trong report)" : "Giải thích (hiện khi công bố đáp án)"),
     richEditor(q.explain, "Vì sao đáp án này đúng…", (v) => { q.explain = v; changed(); }),
     imagePicker(q, "explainImage", "Ảnh cho phần giải thích", changed),
     prev,

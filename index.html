@@ -14,7 +14,7 @@
 <div class="s-wrap">
   <div class="s-top">
     <div id="brand"></div>
-    <div class="s-me hidden" id="me"><span id="meName"></span><br><a href="#" id="changeInfo" class="small">Đổi thông tin</a></div>
+    <div class="s-me hidden" id="me"><span id="teamBadge" class="team-badge hidden"></span> <span id="meName"></span><br><a href="#" id="changeInfo" class="small">Đổi thông tin</a></div>
   </div>
 
   <div id="cfgWarn" class="notice hidden">Trang chưa được cấu hình Firebase (file <b>js/config.js</b>). Xem hướng dẫn cài đặt.</div>
@@ -56,10 +56,22 @@
       <div class="q-text" id="qText"></div>
       <img class="q-img hidden" id="qImg" alt="">
       <div class="opts" id="opts"></div>
+      <div class="open-input hidden" id="openBox">
+        <textarea id="openText" maxlength="200" placeholder="Gõ câu trả lời của bạn…"></textarea>
+        <div class="row"><span class="small muted" id="openCount">0/200</span><div class="spacer"></div><button class="btn primary" id="openSend" type="button">Gửi</button></div>
+      </div>
       <div class="status hidden" id="status"></div>
       <div class="explain hidden" id="explain"><b class="h">Giải thích</b><div id="explainText"></div><img class="q-img hidden" id="explainImg" alt=""></div>
+      <div class="team-board-s hidden" id="teamBoard"></div>
     </div>
   </div>
+
+  <!-- Được gọi tên -->
+  <div class="called hidden" id="calledBox"><div class="box">
+    <div class="big">🎤</div><h2>Bạn được gọi tên!</h2>
+    <p class="muted" style="margin:0 0 16px">Bật mic trên Zoom và chia sẻ cách bạn nghĩ nhé.</p>
+    <button class="btn primary" id="calledOk" type="button">Mình sẵn sàng</button>
+  </div></div>
 
   <!-- Kết thúc -->
   <div class="s-center hidden" id="scrEnd">

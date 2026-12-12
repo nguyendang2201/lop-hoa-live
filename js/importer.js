@@ -2,7 +2,7 @@
 import { escapeHtml, sanitize, compressImage } from "./richtext.js";
 import { DEFAULT_TIME } from "./config.js";
 
-const RE_Q = /^\s*(?:Câu|Cau|Question)\s*(\d+)\s*(?:\(\s*(\d+)\s*(?:s|giây|giay|sec)?\s*\))?\s*[:.)\-–]?\s*/i;
+const RE_Q = /^\s*(?:Câu|Cau|Question)\s*(\d+)\s*(?:\(([^)]*)\))?\s*[:.)\-–]?\s*/i;
 const RE_OPT_START = /^\s*\*?\s*[A-D]\s*[.):]\s*/;
 const RE_OPT = /(^|\s)(\*?)([A-D])\s*[.):](?=\s|$)/g;
 const RE_KEY = /^\s*(?:Đáp án|Dap an|ĐA|DA|Đáp án đúng)\s*(?:đúng)?\s*[:：]\s*\*?\s*([A-D])\b/i;
@@ -105,7 +105,12 @@ export function parseLines(lines, imageFiles = {}) {
     const mq = text.match(RE_Q);
     if (mq && /^\s*(?:Câu|Cau|Question)\s*\d/i.test(text)) {
       finish();
-      q = { num: +mq[1], html: "", options: [], correct: null, explain: "", image: "", explainImage: "", time: mq[2] ? +mq[2] : DEFAULT_TIME };
+      // trong ngoặc: thời gian (vd 30s) và/hoặc chữ "mở" cho câu hỏi tự luận ngắn
+      const inParen = mq[2] || "";
+      const isOpen = /(?:^|[^\p{L}])m[ởo](?!\p{L})|open/iu.test(inParen);
+      const secs = inParen.match(/(\d+)/);
+      q = { num: +mq[1], type: isOpen ? "open" : "choice", html: "", options: [], correct: null, explain: "", image: "", explainImage: "",
+        time: secs ? +secs[1] : isOpen ? 90 : DEFAULT_TIME };
       section = "q";
       append("html", clean(sliceHtml(ln.html, mq[0].length)));
       // trường hợp đáp án nằm cùng dòng với câu hỏi: "Câu 1: ...? A. x B. y C. z D. w"
@@ -200,6 +205,7 @@ export function parseLines(lines, imageFiles = {}) {
   }
 
   for (const x of questions) {
+    if (x.type === "open") { x.options = []; x.correct = null; if (!x.html && !x.image) warnings.push(`Câu ${x.num}: nội dung câu hỏi trống.`); continue; }
     if (x.options.length < 2) warnings.push(`Câu ${x.num}: chỉ đọc được ${x.options.length} đáp án.`);
     if (x.correct == null || x.correct >= x.options.length) { warnings.push(`Câu ${x.num}: chưa có đáp án đúng.`); x.correct = null; }
     if (!x.html && !x.image) warnings.push(`Câu ${x.num}: nội dung câu hỏi trống.`);
