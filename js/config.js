@@ -8,7 +8,7 @@ export const firebaseConfig = {
   apiKey: "AIzaSyDiEnbCS_9AJZ-q12hJPV890WSHlHqyW18",
   authDomain: "hoa-hoc-ec0b9.firebaseapp.com",
   databaseURL: "https://hoa-hoc-ec0b9-default-rtdb.asia-southeast1.firebasedatabase.app",
-  projectId: "hoa-hoc-ec0b9n",
+  projectId: "hoa-hoc-ec0b9",
   appId: "1:797022927731:web:3e5c41473f9890bc7f2306",
 };
 
